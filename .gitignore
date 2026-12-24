@@ -1,0 +1,8 @@
+BlackBox/
+libs/
+ef/
+cat/
+build.log
+*.keystore
+*.keystore.b64
+__pycache__/
