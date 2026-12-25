@@ -20,6 +20,9 @@ import java.util.Locale
 private var crashView: View? = null
 private var marker: String? = null
 
+/** One memory sample written by KeepAliveService, e.g. "MultiRunMem: free=812 threshold=190 low=false". */
+private val MEM_SAMPLE = Regex("""MultiRunMem.*free=(\d+) threshold=(\d+) low=(\w+)""")
+
 private fun collapse(lines: List<String>): List<String> {
     val out = ArrayList<String>()
     var last = ""
@@ -39,11 +42,30 @@ private fun collapse(lines: List<String>): List<String> {
     return out
 }
 
+/** For every "App Died" line, report the last memory sample taken before it. */
+private fun memoryAtDeaths(lines: List<String>): List<String> {
+    var free = -1L
+    var threshold = 0L
+    val out = ArrayList<String>()
+    for (l in lines) {
+        val m = MEM_SAMPLE.find(l)
+        if (m != null) {
+            free = m.groupValues[1].toLong()
+            threshold = m.groupValues[2].toLong()
+        } else if (free >= 0 && l.contains("BProcessManager") && l.contains("App Died")) {
+            val time = if (l.length >= 14) l.substring(6, 14) else "?"
+            val pkg = l.substringAfter("App Died: ", "?")
+            out.add("  " + time + "  " + pkg + "   free " + free + " MB, headroom " + (free - threshold) + " MB")
+        }
+    }
+    return out
+}
+
 fun BubbleService.readCrashLog(): String {
     val cmd: Array<String> = if (marker != null) {
         arrayOf("logcat", "-d", "-v", "time", "-T", marker!!)
     } else {
-        arrayOf("logcat", "-d", "-v", "time", "-t", "6000")
+        arrayOf("logcat", "-d", "-v", "time", "-t", "8000")
     }
     val lines: List<String> = try {
         val p = Runtime.getRuntime().exec(cmd)
@@ -69,7 +91,15 @@ fun BubbleService.readCrashLog(): String {
         "FIX CHECK: engine started " + engineStarts + "x, slot assignments " + assigns +
             ", stale dropped " + stale + ", slots skipped " + skipped + ", guard refusals " + guards + "\n\n" +
             "TIMELINE (App Died with no FATAL EXCEPTION just before it = Android probably closed it):\n" +
-            timeline.takeLast(60).joinToString("\n") + "\n\n"
+            timeline.takeLast(50).joinToString("\n") + "\n\n"
+    }
+    val deaths = memoryAtDeaths(lines)
+    val memText = if (deaths.isEmpty()) {
+        ""
+    } else {
+        "MEMORY WHEN APPS DIED (headroom = free memory minus the level where Android starts closing apps; " +
+            "near 0 or negative = Android ran out of memory, large = something else closed the app):\n" +
+            deaths.takeLast(25).joinToString("\n") + "\n\n"
     }
     var idx = -1
     for (i in lines.indices) {
@@ -80,12 +110,12 @@ fun BubbleService.readCrashLog(): String {
     if (idx >= 0) {
         val from = maxOf(0, idx - 2)
         val to = minOf(lines.size, idx + 30)
-        return head + facText + "CRASH FOUND:\n" + collapse(lines.subList(from, to)).joinToString("\n")
+        return head + facText + memText + "CRASH FOUND:\n" + collapse(lines.subList(from, to)).joinToString("\n")
     }
     val errs = lines.filter { (it.contains(" E/") || it.contains(" F/")) && !it.contains("MultiRunFactory") }
-    if (errs.isEmpty()) return head + facText + "No error lines found."
+    if (errs.isEmpty()) return head + facText + memText + "No error lines found."
     val shown = collapse(errs).takeLast(20)
-    return head + facText + "No crash found. Last distinct error lines:\n\n" + shown.joinToString("\n")
+    return head + facText + memText + "No crash found. Last distinct error lines:\n\n" + shown.joinToString("\n")
 }
 
 fun BubbleService.hideCrashLog() {
