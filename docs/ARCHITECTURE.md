@@ -49,7 +49,7 @@ The same app can run once per user.
 | `RenameActivity.kt` | The dialog for naming a user |
 | `BubbleActivity.kt` | The "Multi Run Bubble" launcher icon: asks for the overlay permission, starts the bubble |
 | `BubbleInit.kt` | Content provider that starts the bubble when the app opens |
-| `KeepAliveService.kt`, `BlackKeepAlive.kt` | Foreground service in the engine process, started by a provider |
+| `KeepAliveService.kt`, `BlackKeepAlive.kt` | Foreground service in the engine process, started by a provider. Also logs a memory sample every 2 s (tag `MultiRunMem`) |
 | `MultiRunFactory.kt` | `appComponentFactory`: first code to run in every process; logs the process name and start-up time |
 | `GhostActivity.kt` | Invisible helper used by patch 06 to relaunch an app in its own slot |
 

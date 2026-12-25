@@ -18,6 +18,8 @@ Top line, for example:
 | slots skipped | Slots avoided because the engine still held them (05b) |
 | guard refusals | Launches refused because they would have run in the wrong process (patch 06) |
 
+**MEMORY WHEN APPS DIED** shows, for each `App Died`, the free memory and the *headroom* (free memory minus the level where Android starts closing apps) at the last 2-second sample before it. Headroom near zero or negative means Android ran out of memory. A large headroom means something else closed the app (for example MIUI's own background cleaner).
+
 The **TIMELINE** lists slot assignments, process starts, `App Died` and crashes in order.
 An `App Died` with no `FATAL EXCEPTION` just before it usually means Android closed the app to free memory.
 
