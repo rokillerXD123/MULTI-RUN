@@ -22,6 +22,8 @@ GitHub Actions (.github/workflows/build.yml)
   6. Gradle builds the APK, signed with your key    scripts/build_apk.sh
 ```
 
+The workflow has two jobs. `multirun` is the pipeline above and is what every push builds. `newblackbox` only runs when you choose it in **Run workflow**: it fetches the NewBlackbox engine (`scripts/fetch_engine.sh`), prints its build setup (`scripts/describe_engine.sh`), gives it its own package id, and builds it with its own Gradle wrapper, with no overlay and no patches. It exists so engines can be compared on a real phone.
+
 `settings.gradle.kts` wires the Gradle modules together: `:app` and `:Bcore` (and its helper
 modules) come from `BlackBox/`, and `libs/*` are the rebuilt libraries. `build.gradle.kts`
 provides the version values BlackBox's own build files expect and maps the old Maven
@@ -49,7 +51,7 @@ The same app can run once per user.
 | `RenameActivity.kt` | The dialog for naming a user |
 | `BubbleActivity.kt` | The "Multi Run Bubble" launcher icon: asks for the overlay permission, starts the bubble |
 | `BubbleInit.kt` | Content provider that starts the bubble when the app opens |
-| `KeepAliveService.kt`, `BlackKeepAlive.kt` | Foreground service in the engine process, started by a provider. Also logs a memory sample every 2 s (tag `MultiRunMem`) |
+| `KeepAliveService.kt`, `BlackKeepAlive.kt` | Foreground service in the engine process, started by a provider |
 | `MultiRunFactory.kt` | `appComponentFactory`: first code to run in every process; logs the process name and start-up time |
 | `GhostActivity.kt` | Invisible helper used by patch 06 to relaunch an app in its own slot |
 
