@@ -48,6 +48,23 @@ When you press **Run workflow** you can type a topic in the `inspect` box:
 `core`, `launch`, `slots`, `bind`, `gms`, `webview`. The build prints the matching engine source
 (`scripts/inspect.sh`) so you can read it before writing a patch.
 
+## Comparing engines, and switching patches off
+**Run workflow** has four boxes:
+
+| Box | What it does |
+|---|---|
+| `build` | `multirun` (default) builds our app. `newblackbox` builds the NewBlackbox engine exactly as its authors ship it: its own Gradle setup, no overlay, no patches. It installs as **Engine Test** (`com.multirun.test`), so it sits next to Multi Run and any other BlackBox app. |
+| `engine_ref` | A branch, tag or commit of the engine. Empty = our pinned version (`multirun`) or the engine's latest (`newblackbox`). |
+| `skip_patches` | `multirun` only. Patch numbers to leave out, for example `05,06`. Use it to test whether a patch changes behaviour. Skipping a required patch (01 to 03) will probably break the app. |
+| `inspect` | `multirun` only. Prints engine source for a topic (see above). |
+
+Pushes always build `multirun` with the pinned engine and all patches.
+The unmodified-engine build gets a different package id on purpose, and it is signed with your
+key, so Android will refuse (not overwrite) it if another app already uses that package id.
+
+A fair comparison: same phone, same battery level (ideally charging), same apps opened in the
+same order, and count how many apps close by themselves.
+
 ## Tests
 ```
 python3 -m unittest discover -s tests -v
