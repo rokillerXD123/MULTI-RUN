@@ -11,8 +11,23 @@ on:
       - '.gitignore'
   workflow_dispatch:
     inputs:
+      build:
+        description: "What to build: our app, or a newer engine for comparison"
+        type: choice
+        options:
+          - multirun
+          - newblackbox
+        default: multirun
+      engine_ref:
+        description: "Optional: engine branch, tag or commit (empty = our pinned version, or the latest for newblackbox)"
+        required: false
+        default: ""
+      skip_patches:
+        description: "Optional, multirun only: patch numbers to leave out, for example 05,06"
+        required: false
+        default: ""
       inspect:
-        description: "Optional: print BlackBox source for a topic (core, launch, slots, bind, gms, webview)"
+        description: "Optional, multirun only: print engine source for a topic (core, launch, slots, bind, gms, webview)"
         required: false
         default: ""
 
@@ -20,16 +35,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ github.event.inputs.build || 'multirun' }}
   cancel-in-progress: true
 
 env:
   BLACKBOX_REPO: https://github.com/jlacdroid/BlackBox
   # Engine version this project is built and tested against. Empty = always the latest.
   BLACKBOX_REF: "835c76d3b8923a10608753fc69f7be3318972dae"
+  NEWBLACKBOX_REPO: https://github.com/ALEX5402/NewBlackbox
 
 jobs:
-  build:
+  # ---------------------------------------------------------------------------
+  # Our app: BlackBox engine + overlay + patches. This is what every push builds.
+  # ---------------------------------------------------------------------------
+  multirun:
+    if: ${{ github.event.inputs.build != 'newblackbox' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,14 +75,9 @@ jobs:
           fi
 
       - name: Fetch the BlackBox engine
-        run: |
-          if [ -n "$BLACKBOX_REF" ]; then
-            git clone "$BLACKBOX_REPO" BlackBox
-            git -C BlackBox checkout "$BLACKBOX_REF"
-          else
-            git clone --depth 1 "$BLACKBOX_REPO" BlackBox
-          fi
-          echo "BlackBox commit: $(git -C BlackBox rev-parse HEAD)"
+        env:
+          INPUT_REF: ${{ github.event.inputs.engine_ref }}
+        run: bash scripts/fetch_engine.sh "$BLACKBOX_REPO" BlackBox "${INPUT_REF:-$BLACKBOX_REF}"
 
       - name: Inspect engine source (only when you type a topic in "Run workflow")
         if: ${{ github.event.inputs.inspect != '' }}
@@ -74,6 +89,8 @@ jobs:
         run: bash scripts/prepare_libs.sh
 
       - name: Add the overlay and patch the engine
+        env:
+          SKIP_PATCHES: ${{ github.event.inputs.skip_patches }}
         run: bash scripts/add_overlay.sh
 
       - name: Rename the app
@@ -89,3 +106,53 @@ jobs:
         with:
           name: MultiRun-apk
           path: "BlackBox/app/build/outputs/apk/**/*.apk"
+
+  # ---------------------------------------------------------------------------
+  # Comparison build: another engine exactly as its authors ship it, with its own
+  # Gradle setup, no overlay and no patches. It gets its own package id, so it
+  # installs next to Multi Run and the original BlackBox.
+  # ---------------------------------------------------------------------------
+  newblackbox:
+    if: ${{ github.event.inputs.build == 'newblackbox' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+
+      - name: Accept Android licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
+      - name: Use permanent signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Using your permanent key. Fingerprint:"
+            keytool -list -keystore ~/.android/debug.keystore -storepass android | grep -i "SHA-256"
+          else
+            echo "::warning::KEYSTORE_B64 secret is missing. This build gets a random key."
+          fi
+
+      - name: Fetch NewBlackbox
+        env:
+          INPUT_REF: ${{ github.event.inputs.engine_ref }}
+        run: bash scripts/fetch_engine.sh "$NEWBLACKBOX_REPO" engine "$INPUT_REF" recurse
+
+      - name: Describe its build setup
+        run: bash scripts/describe_engine.sh engine
+
+      - name: Give it its own package id and name
+        run: bash scripts/rename_app.sh engine com.multirun.test "Engine Test"
+
+      - name: Build APK
+        run: bash scripts/build_apk.sh engine assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewBlackbox-test-apk
+          path: "engine/**/build/outputs/apk/**/*.apk"
